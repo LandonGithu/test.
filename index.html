@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Strategy Planner</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+    </style>
+    <!-- Load React and Babel for JSX in the browser -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Load Firebase SDKs as Modules and expose them globally -->
+    <script type="module">
+        // 1. Define Global Firebase/Canvas Variables
+        window.__app_id = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        window.__firebase_config = typeof __firebase_config !== 'undefined' ? __firebase_config : '{}';
+        window.__initial_auth_token = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        window.PRIMARY_ADMIN_EMAIL = 'rolnila@ssfs.org'; 
+
+        // 2. Import Firebase Modules (using version 10.12.2)
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { 
+            getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut, signInWithEmailAndPassword
+        } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+        import { 
+            getFirestore, doc, onSnapshot, collection, setDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove, getDoc, setLogLevel, query 
+        } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+        // 3. Expose them globally for the React component
+        window.firebase = {
+            initializeApp, getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut, signInWithEmailAndPassword,
+            getFirestore, doc, onSnapshot, collection, setDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove, getDoc, setLogLevel, query
+        };
+        
+        // This is a global flag to check if Firebase is ready before rendering React
+        window.firebaseReady = true;
+
+        // Start the application after modules are loaded
+        window.onload = () => {
+             const root = document.getElementById('root');
+             if (root) {
+                 // The Babel script tag will find this element and render the App component
+                 // The App component is defined below
+             }
+        };
+    </script>
+</head>
+<body>
+    <div id="root">
+        <!-- Loading message before React renders -->
+        <div class="flex items-center justify-center min-h-screen">
+            <svg class="animate-spin h-8 w-8 text-indigo-600 mr-3" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none" class="opacity-25"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+            <span class="text-gray-600 font-semibold">Preparing app for GitHub...</span>
+        </div>
+    </div>
+
+    <!-- Main React Application Script -->
+    <script type="text/babel">
+        // Destructure necessary React hooks
+        const { useState, useEffect, useCallback } = React;
+        const ReactDOM = window.ReactDOM;
+
+        // --- Icon Components (Simple SVG replacements for Lucide) ---
+        const Plus = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M12 5v14"/></svg>;
+        const LogOut = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>;
+        const Users = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>;
+        const Trash2 = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>;
+        const Edit = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>;
+        const Lock = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>;
+        const ChevronLeft = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>;
+        const Shield = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>;
+        const Key = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 10l-4 4-2-2m-3-3l6-6"/><path d="M8 12h.01"/><path d="M16 12h.01"/><path d="M21 21l-4-4m-3-3l-4-4"/><path d="M22 10a10 10 0 1 1-10-10 10 10 0 0 1 10 10z"/></svg>;
+        const AlertTriangle = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/></svg>;
+        const LogIn = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/></svg>;
+        const BookOpenText = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s2-4 8-4 8 4 8 4"/><path d="M2 12s2 4 8 4 8-4 8-4"/><path d="M22 4s-2 4-8 4-8-4-8-4"/><path d="M22 4s-2-4-8-4-8 4-8 4"/><line x1="22" x2="16" y1="4" y2="4"/><line x1="2" x2="8" y1="4" y2="4"/><line x1="12" x2="12" y1="6" y2="18"/></svg>;
+        const Settings = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.44l-2.06 1.37a2 2 0 0 0-2.3 0L3.5 6.44l-.94 1.63a2 2 0 0 0 .54 2.22l1.37 2.06H4a2 2 0 0 0 2 2v.44l2.06 1.37a2 2 0 0 0 2.3 0L12 17.56l2.06 1.37a2 2 0 0 0 2.3 0L17.5 17.56l.94-1.63a2 2 0 0 0-.54-2.22l-1.37-2.06h.44a2 2 0 0 0 2-2V8.44l-2.06-1.37a2 2 0 0 0-2.3 0L12 6.44V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>;
+        const Loader2 = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
+
+        // --- Global Constants (Access from window) ---
+        const appId = window.__app_id;
+        const firebaseConfig = JSON.parse(window.__firebase_config);
+        const initialAuthToken = window.__initial_auth_token;
+        const PRIMARY_ADMIN_EMAIL = window.PRIMARY_ADMIN_EMAIL;
+        
+        // Use window.firebase for all SDK calls
+        const fb = window.firebase;
+
+        // --- Helper Components ---
+
+        const LoadingSpinner = () => (
+            <div className="flex flex-col items-center justify-center p-8 bg-white/90 rounded-xl shadow-lg">
+                <Loader2 className="animate-spin h-8 w-8 text-indigo-600 mb-3" />
+                <p className="text-gray-600 font-semibold">Loading Application...</p>
+            </div>
+        );
+
+        const Modal = ({ title, message, onConfirm, onCancel, show, confirmText = "Confirm" }) => {
+            if (!show) return null;
+
+            return (
+                <div className="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50 p-4">
+                    <div className="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6">
+                        <h3 className="text-xl font-bold text-red-600 mb-4">{title}</h3>
+                        <p className="text-gray-700 mb-6 whitespace-pre-wrap">{message}</p>
+                        <div className="flex justify-end space-x-3">
+                            <button
+                                onClick={onCancel}
+                                className="px-4 py-2 text-gray-700 bg-gray-200 rounded-full hover:bg-gray-300 transition"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                onClick={onConfirm}
+                                className="px-4 py-2 text-white bg-red-600 rounded-full hover:bg-red-700 transition"
+                            >
+                                {confirmText}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const ErrorScreen = ({ initError }) => (
+            <div className="flex items-center justify-center min-h-screen bg-red-50 p-4">
+                <div className="bg-white p-8 rounded-xl shadow-2xl border-t-4 border-red-600 max-w-lg w-full">
+                    <AlertTriangle className="h-10 w-10 text-red-600 mx-auto mb-4"/>
+                    <h2 className="text-2xl font-bold text-red-800 text-center mb-4">Application Initialization Error</h2>
+                    <p className="text-gray-700 whitespace-pre-wrap text-sm">{initError}</p>
+                    <p className="mt-4 text-sm text-gray-500 text-center">Please contact support or check your environment configuration.</p>
+                </div>
+            </div>
+        );
+
+        // --- Main Application Component ---
+        const App = () => {
+            
+            const [firebaseState, setFirebaseState] = useState({ 
+                auth: null, 
+                db: null, 
+                isInitialized: false, 
+                initError: null 
+            });
+            
+            const [deanUser, setDeanUser] = useState(null);
+            const [deanRole, setDeanRole] = useState(null);
+            const [isAuthReady, setIsAuthReady] = useState(false);
+            const [students, setStudents] = useState({});
+            const [currentMode, setCurrentMode] = useState('admin');
+            const [currentView, setCurrentView] = useState('login');
+            const [selectedStudentId, setSelectedStudentId] = useState(null);
+            const [loadingData, setLoadingData] = useState(false);
+            const [errorMessage, setErrorMessage] = useState('');
+            const [studentLoggedIn, setStudentLoggedIn] = useState(false);
+            const [studentLoading, setStudentLoading] = useState(false);
+
+            const [isAddStudentOpen, setIsAddStudentOpen] = useState(false);
+            const [newStudentName, setNewStudentName] = useState('');
+            const [newStudentId, setNewStudentId] = useState('');
+            const [newStudentPassword, setNewStudentPassword] = useState(''); 
+            const [showDeleteModal, setShowDeleteModal] = useState(false);
+            const [deleteTarget, setDeleteTarget] = useState(null);
+            
+            // --- Path Helpers (Firestore Access) ---
+            
+            const getPublicCollectionRef = useCallback((collectionName) => {
+                if (!firebaseState.db) return null;
+                return fb.collection(firebaseState.db, 'artifacts', appId, 'public', 'data', collectionName);
+            }, [firebaseState.db]);
+
+            const getStudentDocRef = useCallback((studentId) => {
+                if (!firebaseState.db) return null;
+                return fb.doc(getPublicCollectionRef('students'), studentId);
+            }, [getPublicCollectionRef]);
+
+            const getPasswordDocRef = useCallback((studentId) => {
+                if (!firebaseState.db) return null;
+                return fb.doc(getPublicCollectionRef('student_passwords'), studentId);
+            }, [getPublicCollectionRef]);
+
+            const getDeanRoleDocRef = useCallback((uid) => {
+                if (!firebaseState.db) return null;
+                return fb.doc(getPublicCollectionRef('dean_roles'), uid);
+            }, [getPublicCollectionRef]);
+
+
+            // --- 1. Firebase Initialization (Runs once) ---
+            useEffect(() => {
+                try {
+                    if (Object.keys(firebaseConfig).length === 0 || !firebaseConfig.projectId) {
+                        const errorMsg = "Firebase configuration object is empty or invalid. Cannot connect to database.";
+                        throw new Error(errorMsg); 
+                    }
+                    
+                    fb.setLogLevel('debug');
+                    
+                    const app = fb.initializeApp(firebaseConfig);
+                    const authInstance = fb.getAuth(app);
+                    const dbInstance = fb.getFirestore(app);
+
+                    setFirebaseState({ auth: authInstance, db: dbInstance, isInitialized: true, initError: null });
+                } catch (error) {
+                    setFirebaseState(prev => ({ 
+                        ...prev, 
+                        isInitialized: true,
+                        initError: `A critical error occurred: Firebase SDK Initialization Failed.\n\nError: ${error.message}` 
+                    }));
+                }
+            }, []);
+
+            // --- 2. Dean/Admin Authentication and Role Checking ---
+            useEffect(() => {
+                let authListenerUnsubscribe;
+                const { auth, isInitialized } = firebaseState;
+
+                if (!isInitialized || !auth) {
+                    return;
+                }
+
+                const checkRoleAndProvision = async (user) => {
+                    if (!user) {
+                        setDeanRole(null);
+                        return null;
+                    }
+
+                    const roleDocRef = getDeanRoleDocRef(user.uid);
+                    if (!roleDocRef) return null;
+
+                    const roleSnap = await fb.getDoc(roleDocRef);
+                    
+                    if (roleSnap.exists()) {
+                        const role = roleSnap.data().role;
+                        setDeanRole(role);
+                        return role;
+                    } 
+                    
+                    if (user.uid && initialAuthToken && user.email === PRIMARY_ADMIN_EMAIL) {
+                        await fb.setDoc(roleDocRef, {
+                            email: PRIMARY_ADMIN_EMAIL, 
+                            role: 'admin',
+                            createdAt: new Date().toISOString()
+                        });
+                        setDeanRole('admin');
+                        return 'admin';
+                    }
+
+                    setDeanRole(null);
+                    return null;
+                }
+
+                const handleAuthStateChange = async (currentUser) => {
+                    setIsAuthReady(true);
+
+                    if (currentUser && currentUser.isAnonymous) {
+                         if (initialAuthToken) {
+                            try {
+                                await fb.signInWithCustomToken(auth, initialAuthToken);
+                                return;
+                            } catch (e) {
+                                console.warn("Custom token sign-in failed. Keeping anonymous.", e);
+                            }
+                        }
+                    }
+                    
+                    if (currentUser) {
+                        setDeanUser(currentUser);
+                        const role = await checkRoleAndProvision(currentUser);
+                        
+                        if (currentMode === 'admin' && (role === 'dean' || role === 'admin')) {
+                            setCurrentView('dashboard');
+                        } else if (currentMode === 'admin') {
+                            setCurrentView('login');
+                        }
+                    } else {
+                        setDeanUser(null);
+                        setDeanRole(null);
+                        
+                        try {
+                            await fb.signInAnonymously(auth);
+                        } catch (e) {
+                            console.error("Anonymous sign-in failed.", e);
+                            if (currentMode === 'admin') setCurrentView('login');
+                        }
+                    }
+                };
+
+                authListenerUnsubscribe = fb.onAuthStateChanged(auth, handleAuthStateChange);
+
+                return () => {
+                    if (authListenerUnsubscribe) {
+                        authListenerUnsubscribe();
+                    }
+                };
+            }, [firebaseState.auth, firebaseState.isInitialized, currentMode, getDeanRoleDocRef]); 
+
+            // --- 3. Data Fetching (Real-time Listener for Dean Mode) ---
+            useEffect(() => {
+                const { db } = firebaseState;
+                
+                if (currentMode !== 'admin' || !deanUser || !db || !deanRole || currentView === 'login' || !isAuthReady) {
+                    if (loadingData) setLoadingData(false);
+                    if (Object.keys(students).length > 0) setStudents({});
+                    return;
+                }
+                
+                setLoadingData(true);
+                const studentsRef = getPublicCollectionRef('students');
+                if (!studentsRef) {
+                    setLoadingData(false);
+                    return;
+                }
+
+                const unsubscribe = fb.onSnapshot(studentsRef, (snapshot) => {
+                    const studentMap = {};
+                    snapshot.docs.forEach(doc => {
+                        studentMap[doc.id] = { id: doc.id, ...doc.data() };
+                    });
+                    setStudents(studentMap);
+                    setLoadingData(false);
+                }, (error) => {
+                    console.error("Firestore data snapshot error:", error);
+                    setErrorMessage("Failed to load student data. Ensure you are signed in with the correct Dean/Admin account.");
+                    setLoadingData(false);
+                });
+
+                return () => unsubscribe();
+            }, [currentMode, deanUser, firebaseState.db, deanRole, currentView, isAuthReady, getPublicCollectionRef]); 
+
+            // --- Dean/Admin Login/Logout Handlers ---
+            
+            const handleManualLogin = async (email, password) => {
+                setErrorMessage('');
+                const { auth } = firebaseState;
+                if (!auth) return setErrorMessage("App services not ready.");
+                
+                try {
+                    await fb.signInWithEmailAndPassword(auth, email, password);
+                } catch (error) {
+                    setErrorMessage(`Login failed. Check email/password. Error: ${error.message.split('/')[1]?.replace(/[)-]/g, ' ').trim() || error.code}`);
+                }
+            };
+
+            const handleDeanLogout = async () => {
+                setErrorMessage('');
+                const { auth } = firebaseState;
+                if (!auth) return;
+                
+                try {
+                    await fb.signOut(auth);
+                } catch (error) {
+                    setErrorMessage("Logout failed. Try refreshing the page.");
+                }
+            };
+
+            // --- Data Handlers (CRUD Operations - Dean/Admin Only) ---
+            
+            const handleAddStudent = async (e) => {
+                e.preventDefault();
+                setErrorMessage('');
+                const safeId = newStudentId.toUpperCase().trim();
+                const safeName = newStudentName.trim();
+                const safePassword = newStudentPassword.trim();
+                
+                const studentDocRef = getStudentDocRef(safeId);
+                const passwordDocRef = getPasswordDocRef(safeId);
+
+                if (!studentDocRef || !passwordDocRef || !deanUser) {
+                    setErrorMessage("App services or user authentication is not ready.");
+                    return;
+                }
+
+                if (!safeId || !safeName || !safePassword) {
+                    setErrorMessage("Student ID, Name, and initial Password are required.");
+                    return;
+                }
+
+                if (students[safeId]) {
+                    setErrorMessage(`Student ID ${safeId} already exists. Please use a unique ID.`);
+                    return;
+                }
+
+                try {
+                    // 1. Create the Student Document (Planner Data)
+                    await fb.setDoc(studentDocRef, {
+                        name: safeName,
+                        strategies: [], 
+                        deanId: deanUser.uid,
+                        createdAt: new Date().toISOString()
+                    });
+
+                    // 2. Create the Credentials Document
+                    await fb.setDoc(passwordDocRef, {
+                        password: safePassword,
+                        studentId: safeId
+                    });
+
+                    // Reset form and close modal
+                    setNewStudentId('');
+                    setNewStudentName('');
+                    setNewStudentPassword('');
+                    setIsAddStudentOpen(false);
+                } catch (e) {
+                    console.error("Error adding document: ", e);
+                    setErrorMessage("Failed to add student. Check Firestore rules or connectivity.");
+                }
+            };
+
+            const handleDeleteStudent = async (studentId) => {
+                setErrorMessage('');
+                const studentDocRef = getStudentDocRef(studentId);
+                const passwordDocRef = getPasswordDocRef(studentId);
+                
+                if (!studentDocRef || !passwordDocRef) {
+                    setErrorMessage("App services not ready.");
+                    return;
+                }
+
+                try {
+                    await fb.deleteDoc(studentDocRef);
+                    await fb.deleteDoc(passwordDocRef);
+
+                    setShowDeleteModal(false);
+                    setDeleteTarget(null);
+                    if (currentView === 'planner' && selectedStudentId === studentId) {
+                        setCurrentView('dashboard');
+                        setSelectedStudentId(null);
+                    }
+                } catch (e) {
+                    console.error("Error deleting document: ", e);
+                    setErrorMessage("Failed to delete student. Check permissions.");
+                }
+            };
+
+            const handleAddStrategy = async (studentId, task, strategy) => {
+                if (!task || !strategy) return;
+                setErrorMessage('');
+
+                const studentDocRef = getStudentDocRef(studentId);
+                if (!studentDocRef || !deanUser) {
+                    setErrorMessage("App services or user authentication is not ready.");
+                    return;
+                }
+
+                const newStrategyItem = {
+                    id: crypto.randomUUID(), 
+                    task: task.trim(),
+                    strategy: strategy.trim(),
+                    addedBy: deanUser.uid,
+                    timestamp: new Date().toISOString()
+                };
+
+                try {
+                    await fb.updateDoc(studentDocRef, {
+                        strategies: fb.arrayUnion(newStrategyItem)
+                    });
+                } catch (e) {
+                    console.error("Error adding strategy: ", e);
+                    setErrorMessage("Failed to add strategy. Check data structure.");
+                }
+            };
+
+            const handleRemoveStrategy = async (studentId, strategyItem) => {
+                setErrorMessage('');
+                const studentDocRef = getStudentDocRef(studentId);
+                if (!studentDocRef) {
+                    setErrorMessage("App services not ready.");
+                    return;
+                }
+                
+                try {
+                    await fb.updateDoc(studentDocRef, {
+                        strategies: fb.arrayRemove(strategyItem)
+                    });
+                } catch (e) {
+                    console.error("Error removing strategy: ", e);
+                    setErrorMessage("Failed to remove strategy.");
+                }
+            };
+
+
+            // --- Student Login/Logout Handlers ---
+            const handleStudentLogin = async (id, password) => {
+                setStudentLoading(true);
+                setErrorMessage('');
+                const safeId = id.toUpperCase().trim();
+                const safePassword = password.trim();
+
+                const passwordDocRef = getPasswordDocRef(safeId);
+
+                if (!passwordDocRef) {
+                    setErrorMessage("App services not ready.");
+                    setStudentLoading(false);
+                    return;
+                }
+                
+                try {
+                    const passwordDocSnap = await fb.getDoc(passwordDocRef);
+
+                    if (!passwordDocSnap.exists()) {
+                        setErrorMessage("Invalid Student ID or Password.");
+                        setStudentLoading(false);
+                        return;
+                    }
+
+                    const storedPassword = passwordDocSnap.data().password;
+                    
+                    if (storedPassword !== safePassword) {
+                        setErrorMessage("Invalid Student ID or Password.");
+                        setStudentLoading(false);
+                        return;
+                    }
+
+                    const studentDocSnap = await fb.getDoc(getStudentDocRef(safeId));
+                    if (!studentDocSnap.exists()) {
+                        setErrorMessage("Student profile not found. Contact your Dean.");
+                        setStudentLoading(false);
+                        return;
+                    }
+
+                    if (!students[safeId]) {
+                        setStudents(prev => ({ ...prev, [safeId]: { id: safeId, ...studentDocSnap.data() } }));
+                    }
+                    
+                    setSelectedStudentId(safeId);
+                    setStudentLoggedIn(true);
+                    setCurrentView('student_view');
+
+                } catch (error) {
+                    console.error("Student login failed:", error);
+                    setErrorMessage("An unexpected error occurred during login. Try again.");
+                } finally {
+                    setStudentLoading(false);
+                }
+            };
+
+            const handleStudentLogout = () => {
+                setSelectedStudentId(null);
+                setStudentLoggedIn(false);
+                setCurrentView('login');
+            };
+
+            // --- View Handlers ---
+            const showPlanner = (studentId) => {
+                setSelectedStudentId(studentId);
+                setCurrentView('planner');
+            };
+
+            const showDashboard = () => {
+                setSelectedStudentId(null);
+                setCurrentView('dashboard');
+            };
+            
+            // --- Initial Load and Crash Prevention ---
+            if (!firebaseState.isInitialized || (currentMode === 'admin' && !isAuthReady)) {
+                return (
+                    <div className="flex items-center justify-center min-h-screen bg-gray-100">
+                        <LoadingSpinner />
+                    </div>
+                );
+            }
+
+            if (firebaseState.initError) {
+                return <ErrorScreen initError={firebaseState.initError} />;
+            }
+            
+            // --- Component Render Functions (Simplified and placed inline) ---
+
+            const DeanLogin = () => {
+                const [email, setEmail] = useState('');
+                const [password, setPassword] = useState('');
+                const [loading, setLoading] = useState(false);
+
+                const handleSubmit = (e) => {
+                    e.preventDefault();
+                    setErrorMessage('');
+                    setLoading(true);
+                    handleManualLogin(email, password)
+                        .finally(() => setLoading(false));
+                };
+
+                return (
+                    <div className="flex flex-col items-center justify-center p-4 sm:p-8 min-h-[50vh]">
+                        <div className="max-w-md w-full bg-white p-8 rounded-xl shadow-2xl border-t-4 border-indigo-500">
+                            <h2 className="text-3xl font-extrabold text-indigo-800 mb-2 text-center">Dean/Admin Login</h2>
+                            <p className="text-gray-500 mb-6 text-center">Sign in to manage student strategies.</p>
+                            
+                            <div className="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-4 mb-6 rounded-lg shadow-sm">
+                                <p className="font-bold flex items-center mb-1">
+                                    <AlertTriangle className="h-5 w-5 mr-2" /> Auth Note
+                                </p>
+                                <p className="text-sm">Since the initial sign-in attempt failed, you must manually log in using your Dean/Admin credentials. This requires the Email/Password provider to be enabled in your Firebase project.</p>
+                            </div>
+
+                            <form onSubmit={handleSubmit} className="space-y-4">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="email">Email</label>
+                                    <input
+                                        id="email"
+                                        type="email"
+                                        value={email}
+                                        onChange={(e) => setEmail(e.target.value)}
+                                        className="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition text-lg"
+                                        placeholder="dean@school.edu"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="password">Password</label>
+                                    <input
+                                        id="password"
+                                        type="password"
+                                        value={password}
+                                        onChange={(e) => setPassword(e.target.value)}
+                                        className="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition text-lg"
+                                        placeholder="••••••••"
+                                        required
+                                    />
+                                </div>
+                                <button
+                                    type="submit"
+                                    disabled={loading}
+                                    className="w-full flex items-center justify-center px-4 py-3 bg-indigo-600 text-white font-semibold rounded-full hover:bg-indigo-700 transition shadow-lg disabled:opacity-50"
+                                >
+                                    {loading ? <Loader2 className="animate-spin h-5 w-5 mr-2" /> : <Key className="h-5 w-5 mr-2" />}
+                                    Sign In
+                                </button>
+                            </form>
+                            <button 
+                                onClick={() => setCurrentMode('student')} 
+                                className="w-full mt-4 text-sm text-gray-500 hover:text-indigo-600 transition"
+                            >
+                                &larr; Switch to Student Login
+                            </button>
+                        </div>
+                    </div>
+                );
+            };
+
+            const StudentLogin = () => {
+                const [studentIdInput, setStudentIdInput] = useState('');
+                const [passwordInput, setPasswordInput] = useState('');
+
+                const handleSubmit = (e) => {
+                    e.preventDefault();
+                    setErrorMessage('');
+                    if (!studentIdInput || !passwordInput) {
+                        setErrorMessage("Please enter both ID and Password.");
+                        return;
+                    }
+                    handleStudentLogin(studentIdInput.toUpperCase().trim(), passwordInput);
+                };
+
+                return (
+                    <div className="flex flex-col items-center justify-center p-4 sm:p-8 min-h-[50vh]">
+                        <div className="max-w-md w-full bg-white p-8 rounded-xl shadow-2xl border-t-4 border-indigo-500">
+                            <h2 className="text-3xl font-extrabold text-indigo-800 mb-2 text-center">Student Login</h2>
+                            <p className="text-gray-500 mb-6 text-center">
+                                View your personalized strategies from your Dean.
+                            </p>
+                            <form onSubmit={handleSubmit} className="space-y-4">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="studentId">Student ID (Username)</label>
+                                    <input
+                                        id="studentId"
+                                        type="text"
+                                        value={studentIdInput}
+                                        onChange={(e) => setStudentIdInput(e.target.value)}
+                                        className="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition text-lg uppercase"
+                                        placeholder="e.g., S001"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="password">Password</label>
+                                    <input
+                                        id="password"
+                                        type="password"
+                                        value={passwordInput}
+                                        onChange={(e) => setPasswordInput(e.target.value)}
+                                        className="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition text-lg"
+                                        placeholder="••••••••"
+                                        required
+                                    />
+                                </div>
+                                <button
+                                    type="submit"
+                                    disabled={studentLoading}
+                                    className="w-full flex items-center justify-center px-4 py-3 bg-indigo-600 text-white font-semibold rounded-full hover:bg-indigo-700 transition shadow-lg disabled:opacity-50"
+                                >
+                                    {studentLoading ? <Loader2 className="animate-spin h-5 w-5 mr-2" /> : <Lock className="h-5 w-5 mr-2" />}
+                                    Log In
+                                </button>
+                            </form>
+                            <button 
+                                onClick={() => {setCurrentMode('admin'); handleStudentLogout();}} 
+                                className="w-full mt-4 text-sm text-gray-500 hover:text-indigo-600 transition"
+                            >
+                                &larr; Return to Dean/Admin
+                            </button>
+                        </div>
+                    </div>
+                );
+            };
+
+            const StudentView = ({ student }) => (
+                <div className="p-4 sm:p-8">
+                    <button onClick={handleStudentLogout} className="flex items-center text-indigo-600 hover:text-indigo-800 mb-6 font-semibold transition">
+                        <ChevronLeft className="h-5 w-5 mr-1"/> Log Out
+                    </button>
+                    <div className="bg-white p-6 rounded-xl shadow-2xl">
+                        <h2 className="text-3xl font-extrabold text-gray-800 mb-2">{student.name}'s Custom Strategies</h2>
+                        <p className="text-gray-500 mb-8">Student ID: <span className="font-mono text-indigo-600">{student.id}</span></p>
+
+                        <h3 className="text-2xl font-bold text-indigo-700 mb-4 border-b pb-2 flex items-center">
+                            <BookOpenText className="h-6 w-6 mr-2" /> Personalized Planner
+                        </h3>
+                        
+                        {student.strategies && student.strategies.length > 0 ? (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                {student.strategies.map((item) => (
+                                    <div key={item.id} className="p-5 bg-indigo-50 border-l-4 border-indigo-500 rounded-lg shadow-sm">
+                                        <p className="text-sm font-light text-gray-500 mb-1">Task Goal</p>
+                                        <p className="font-bold text-lg text-gray-800 mb-3">{item.task}</p>
+                                        <p className="text-sm font-light text-gray-500 mb-1">Suggested Strategy/Skill</p>
+                                        <p className="text-gray-700">{item.strategy}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <div className="text-center p-12 bg-gray-50 rounded-lg text-gray-500 italic border border-dashed">
+                                <Loader2 className="h-10 w-10 text-gray-400 mx-auto mb-3" />
+                                <p className="font-semibold">Your Dean is currently setting up your strategies.</p>
+                                <p>Check back later or contact your advisor.</p>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+            
+            const DeanPlanner = ({ student }) => {
+                const [taskInput, setTaskInput] = useState('');
+                const [strategyInput, setStrategyInput] = useState('');
+                const [showStrategyDeleteModal, setShowStrategyDeleteModal] = useState(false);
+                const [strategyToDelete, setStrategyToDelete] = useState(null);
+
+                const handleAdd = (e) => {
+                    e.preventDefault();
+                    if (taskInput && strategyInput) {
+                        handleAddStrategy(student.id, taskInput, strategyInput);
+                        setTaskInput('');
+                        setStrategyInput('');
+                    }
+                };
+
+                const handleConfirmStrategyDelete = (item) => {
+                    setStrategyToDelete({ studentId: student.id, strategyItem: item });
+                    setShowStrategyDeleteModal(true);
+                }
+
+                const confirmStrategyDeletion = () => {
+                    if (strategyToDelete) {
+                        handleRemoveStrategy(strategyToDelete.studentId, strategyToDelete.strategyItem);
+                    }
+                    setShowStrategyDeleteModal(false);
+                    setStrategyToDelete(null);
+                }
+
+                return (
+                    <div className="p-4 sm:p-8">
+                        <button onClick={showDashboard} className="flex items-center text-indigo-600 hover:text-indigo-800 mb-6 font-semibold transition">
+                            <ChevronLeft className="h-5 w-5 mr-1"/> Back to Dashboard
+                        </button>
+                        
+                        <h2 className="text-3xl font-extrabold text-gray-800 mb-4">{student.name}'s Strategy Planner</h2>
+                        <p className="text-gray-500 mb-8">Student ID: <span className="font-mono text-indigo-600">{student.id}</span>. Customize this student's strategies.</p>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                            {/* Strategy List Column */}
+                            <div className="lg:col-span-2 bg-white p-6 rounded-xl shadow-lg h-full">
+                                <h3 className="text-2xl font-bold text-indigo-700 mb-4 flex items-center">
+                                    <Users className="h-6 w-6 mr-2" /> Applied Strategies
+                                </h3>
+                                
+                                {student.strategies && student.strategies.length > 0 ? (
+                                    <ul className="space-y-4">
+                                        {student.strategies.map((item) => (
+                                            <li key={item.id} className="p-4 bg-indigo-50 border-l-4 border-indigo-500 rounded-lg flex justify-between items-start shadow-sm">
+                                                <div className="pr-4">
+                                                    <p className="font-semibold text-gray-800">Task Goal: <span className="font-normal text-indigo-700">{item.task}</span></p>
+                                                    <p className="text-sm text-gray-600 mt-1">Strategy: {item.strategy}</p>
+                                                </div>
+                                                <button 
+                                                    onClick={() => handleConfirmStrategyDelete(item)}
+                                                    className="p-2 text-red-500 hover:text-red-700 transition p-1 rounded-full hover:bg-red-100"
+                                                    title="Remove Strategy"
+                                                >
+                                                    <Trash2 className="h-5 w-5" />
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <div className="text-center p-8 bg-gray-50 rounded-lg text-gray-500 italic">
+                                        No custom strategies added yet.
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Add Strategy Form Column */}
+                            <div className="lg:col-span-1 bg-white p-6 rounded-xl shadow-lg border border-indigo-100 sticky top-4 self-start">
+                                <h3 className="text-2xl font-bold text-green-600 mb-4">Add New Strategy</h3>
+                                <form onSubmit={handleAdd} className="space-y-4">
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="taskGoal">Task Goal</label>
+                                        <input
+                                            id="taskGoal"
+                                            type="text"
+                                            value={taskInput}
+                                            onChange={(e) => setTaskInput(e.target.value)}
+                                            className="w-full p-3 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500 transition"
+                                            placeholder="e.g., Organizing Notes"
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="strategyDetail">Suggested Strategy</label>
+                                        <textarea
+                                            id="strategyDetail"
+                                            value={strategyInput}
+                                            onChange={(e) => setStrategyInput(e.target.value)}
+                                            rows="3"
+                                            className="w-full p-3 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500 transition"
+                                            placeholder="e.g., Use the Cornell Method to outline key points."
+                                            required
+                                        ></textarea>
+                                    </div>
+                                    <button
+                                        type="submit"
+                                        className="w-full flex items-center justify-center px-4 py-3 bg-green-600 text-white font-semibold rounded-full hover:bg-green-700 transition shadow-lg"
+                                    >
+                                        <Plus className="h-5 w-5 mr-2" /> Add Strategy
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                        <Modal 
+                            title="Confirm Strategy Removal"
+                            message={"Are you sure you want to remove this specific strategy from the student's plan?"}
+                            show={showStrategyDeleteModal}
+                            onCancel={() => setShowStrategyDeleteModal(false)}
+                            onConfirm={confirmStrategyDeletion}
+                            confirmText="Remove Strategy"
+                        />
+                    </div>
+                );
+            };
+            
+            const renderDashboard = () => (
+                <div className="p-4 sm:p-8">
+                    <div className="flex justify-between items-center mb-6 border-b pb-2">
+                        <h2 className="text-3xl font-extrabold text-indigo-800">Student Strategy Dashboard</h2>
+                        {deanRole === 'admin' && (
+                            <button
+                                onClick={() => setCurrentView('admin_management')}
+                                className="flex items-center px-4 py-2 bg-red-600 text-white font-semibold rounded-full shadow-lg hover:bg-red-700 transition text-sm"
+                            >
+                                <Shield className="h-4 w-4 mr-2" /> Admin Tools
+                            </button>
+                        )}
+                    </div>
+                    
+                    <div className="bg-green-100 border-l-4 border-green-500 text-green-700 p-4 mb-6 rounded-lg shadow-md" role="alert">
+                        <p className="font-bold flex items-center"><LogIn className="h-5 w-5 mr-2" /> Signed In as Dean</p>
+                        <p>You are authenticated as **{deanRole || 'Dean'}** with ID: <span className="font-mono">{deanUser?.uid || 'N/A'}</span></p>
+                    </div>
+
+                    {errorMessage && (
+                        <div className="bg-red-100 border-l-4 border-red-500 text-red-700 p-4 mb-6 rounded-lg" role="alert">
+                            <p className="font-bold flex items-center"><AlertTriangle className="h-5 w-5 mr-2" /> Error</p>
+                            <p className="text-sm mt-1 whitespace-pre-wrap">{errorMessage}</p>
+                        </div>
+                    )}
+
+                    <div className="flex justify-between items-center mb-6">
+                        <p className="text-lg text-gray-600 font-medium">Total Profiles: <span className="text-indigo-600 font-bold">{Object.keys(students).length}</span></p>
+                        <button
+                            onClick={() => setIsAddStudentOpen(true)}
+                            className="flex items-center px-4 py-2 bg-green-500 text-white font-semibold rounded-full shadow-lg hover:bg-green-600 transition transform hover:scale-105"
+                        >
+                            <Plus className="h-5 w-5 mr-2" /> Add New Student
+                        </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {loadingData ? (
+                            <div className="md:col-span-3 text-center p-12"><LoadingSpinner /></div>
+                        ) : (
+                            Object.values(students).sort((a, b) => a.name.localeCompare(b.name)).map((student) => (
+                                <div key={student.id} className="bg-white p-5 rounded-xl shadow-lg border border-gray-100 hover:shadow-xl transition duration-300">
+                                    <div className="flex justify-between items-start mb-3">
+                                        <div>
+                                            <h3 className="text-xl font-bold text-gray-800">{student.name}</h3>
+                                            <p className="text-sm text-indigo-500 font-mono mt-1">ID: {student.id}</p>
+                                        </div>
+                                        <button
+                                            onClick={() => { setDeleteTarget(student.id); setShowDeleteModal(true); }}
+                                            className="p-2 text-red-500 hover:text-red-700 transition"
+                                            title="Delete Student Profile"
+                                        >
+                                            <Trash2 className="h-5 w-5" />
+                                        </button>
+                                    </div>
+                                    
+                                    <p className="text-gray-600 mb-4">
+                                        Strategies Planned: <span className="font-semibold text-indigo-600">{student.strategies?.length || 0}</span>
+                                    </p>
+                                    
+                                    <button
+                                        onClick={() => showPlanner(student.id)}
+                                        className="w-full flex items-center justify-center px-4 py-2 bg-indigo-600 text-white font-medium rounded-full hover:bg-indigo-700 transition shadow-md"
+                                    >
+                                        <Edit className="h-4 w-4 mr-2" /> View/Edit Planner
+                                    </button>
+                                </div>
+                            ))
+                        )}
+                    </div>
+
+                    {renderAddStudentModal()}
+                </div>
+            );
+            
+            const renderAddStudentModal = () => (
+                <div className={`fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-40 p-4 transition-opacity duration-300 ${isAddStudentOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+                    <div className={`bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 transform transition-transform duration-300 ${isAddStudentOpen ? 'scale-100' : 'scale-95'}`}>
+                        
+                        <h3 className="text-2xl font-bold text-indigo-600 mb-4 flex items-center">
+                            <Plus className="h-6 w-6 mr-2"/> Add New Student Profile
+                        </h3>
+                        
+                        {errorMessage && (
+                            <div className="bg-red-100 border-l-4 border-red-500 text-red-700 p-3 mb-4 rounded-lg text-sm" role="alert">
+                                {errorMessage}
+                            </div>
+                        )}
+                        
+                        <form onSubmit={handleAddStudent}>
+                            <div className="mb-4">
+                                <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="addName">Full Name</label>
+                                <input
+                                    id="addName"
+                                    type="text"
+                                    value={newStudentName}
+                                    onChange={(e) => setNewStudentName(e.target.value)}
+                                    className="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition"
+                                    placeholder="Jane Doe"
+                                    required
+                                />
+                            </div>
+                            <div className="mb-4">
+                                <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="addId">Student ID (Username)</label>
+                                <input
+                                    id="addId"
+                                    type="text"
+                                    value={newStudentId}
+                                    onChange={(e) => setNewStudentId(e.target.value.toUpperCase())}
+                                    className="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition uppercase font-mono"
+                                    placeholder="S005"
+                                    required
+                                />
+                            </div>
+                            <div className="mb-6">
+                                <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="addPassword">Initial Password</label>
+                                <input
+                                    id="addPassword"
+                                    type="password"
+                                    value={newStudentPassword}
+                                    onChange={(e) => setNewStudentPassword(e.target.value)}
+                                    className="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition"
+                                    placeholder="Set a simple password for the student"
+                                    required
+                                />
+                            </div>
+                            <div className="flex justify-end space-x-3">
+                                <button
+                                    type="button"
+                                    onClick={() => { setIsAddStudentOpen(false); setErrorMessage(''); }}
+                                    className="px-4 py-2 text-gray-700 bg-gray-200 rounded-full hover:bg-gray-300 transition"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="px-4 py-2 text-white bg-indigo-600 rounded-full hover:bg-indigo-700 transition font-semibold"
+                                >
+                                    Add Student
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            );
+
+            const renderAdminManagement = () => (
+                <div className="p-4 sm:p-8">
+                    <button onClick={showDashboard} className="flex items-center text-indigo-600 hover:text-indigo-800 mb-6 font-semibold transition">
+                        <ChevronLeft className="h-5 w-5 mr-1"/> Back to Dashboard
+                    </button>
+                    <div className="bg-white p-6 rounded-xl shadow-2xl">
+                        <h2 className="text-3xl font-extrabold text-red-600 mb-4 flex items-center"><Settings className="h-8 w-8 mr-2"/> Admin Management Tools</h2>
+                        <p className="text-gray-600 mb-8">This section allows modification of core application settings and roles. (Currently placeholder, typically used for role assignment/deletion).</p>
+                        
+                        <div className="border border-red-200 p-4 rounded-xl bg-red-50">
+                            <h3 className="text-xl font-bold text-red-700 mb-2">Authenticated User Details</h3>
+                            <p className="text-sm text-gray-700">Role: <span className="font-semibold">{deanRole}</span></p>
+                            <p className="text-sm text-gray-700">User ID: <span className="font-mono text-xs">{deanUser?.uid || 'N/A'}</span></p>
+                            <p className="text-sm text-gray-700">App ID: <span className="font-mono text-xs">{appId}</span></p>
+                        </div>
+                    </div>
+                </div>
+            );
+            
+            const studentProfile = students[selectedStudentId];
+
+            let content;
+            if (currentMode === 'admin') {
+                if (!deanUser || currentView === 'login') {
+                    content = <DeanLogin />;
+                } else if (currentView === 'dashboard') {
+                    content = renderDashboard();
+                } else if (currentView === 'planner' && studentProfile) {
+                    content = <DeanPlanner student={studentProfile} />;
+                } else if (currentView === 'admin_management') {
+                    content = renderAdminManagement();
+                } else {
+                    content = <div className="text-center p-20">Select a student or view dashboard.</div>;
+                }
+            } else { // Student Mode
+                if (!studentLoggedIn || currentView === 'login') {
+                    content = <StudentLogin />;
+                } else if (currentView === 'student_view' && studentProfile) {
+                    content = <StudentView student={studentProfile} />;
+                } else {
+                    content = <div className="text-center p-20">Something went wrong. Please log in again.</div>;
+                }
+            }
+
+            return (
+                <div className="min-h-screen bg-gray-100">
+                    <header className="bg-white shadow-lg sticky top-0 z-10">
+                        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex justify-between items-center">
+                            <div className="flex items-center">
+                                <h1 className="text-2xl font-extrabold text-indigo-600 tracking-tight mr-4">
+                                    Strategy Planner
+                                </h1>
+                                <span className={`px-3 py-1 text-xs font-semibold rounded-full ${currentMode === 'admin' ? 'bg-indigo-100 text-indigo-600' : 'bg-green-100 text-green-600'}`}>
+                                    {currentMode === 'admin' ? (deanRole || 'Dean Mode') : 'Student Portal'}
+                                </span>
+                            </div>
+                            
+                            {(currentMode === 'admin' && deanUser && deanRole) || (currentMode === 'student' && studentLoggedIn) ? (
+                                <button
+                                    onClick={currentMode === 'admin' ? handleDeanLogout : handleStudentLogout}
+                                    className="flex items-center px-3 py-2 text-white bg-red-500 rounded-full text-sm shadow-md hover:bg-red-600 transition"
+                                    title="Logout"
+                                >
+                                    <LogOut className="h-4 w-4 mr-1"/> Log Out
+                                </button>
+                            ) : null}
+                        </div>
+                    </header>
+
+                    <main className="max-w-7xl mx-auto">
+                        {content}
+                    </main>
+
+                    <Modal
+                        title="Confirm Deletion"
+                        message={`Are you sure you want to permanently delete the profile for Student ID: ${deleteTarget}? This cannot be undone.`}
+                        show={showDeleteModal}
+                        onCancel={() => setShowDeleteModal(false)}
+                        onConfirm={() => deleteTarget && handleDeleteStudent(deleteTarget)}
+                        confirmText="Delete Student"
+                    />
+                </div>
+            );
+        };
+        
+        // Render the main application component using React 18 API
+        const container = document.getElementById('root');
+        const root = ReactDOM.createRoot(container);
+        root.render(<App />);
+    </script>
+</body>
+</html>
