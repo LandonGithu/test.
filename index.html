@@ -18,7 +18,8 @@
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
     
-    <!-- Load Firebase SDKs as Modules and expose them globally -->
+    <!-- 1. Load Firebase SDKs as Modules and expose them globally -->
+    <!-- This block MUST run first and finish before React can use `window.firebase` -->
     <script type="module">
         // 1. Define Global Firebase/Canvas Variables
         window.__app_id = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
@@ -41,22 +42,13 @@
             getFirestore, doc, onSnapshot, collection, setDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove, getDoc, setLogLevel, query
         };
         
-        // This is a global flag to check if Firebase is ready before rendering React
-        window.firebaseReady = true;
-
-        // Start the application after modules are loaded
-        window.onload = () => {
-             const root = document.getElementById('root');
-             if (root) {
-                 // The Babel script tag will find this element and render the App component
-                 // The App component is defined below
-             }
-        };
+        // Final flag indicating the module script has completed setup
+        window.firebaseModulesLoaded = true;
     </script>
 </head>
 <body>
     <div id="root">
-        <!-- Loading message before React renders -->
+        <!-- Initial Loading message before React renders -->
         <div class="flex items-center justify-center min-h-screen">
             <svg class="animate-spin h-8 w-8 text-indigo-600 mr-3" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none" class="opacity-25"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
             <span class="text-gray-600 font-semibold">Preparing app for GitHub...</span>
@@ -91,7 +83,7 @@
         const initialAuthToken = window.__initial_auth_token;
         const PRIMARY_ADMIN_EMAIL = window.PRIMARY_ADMIN_EMAIL;
         
-        // Use window.firebase for all SDK calls
+        // Use window.firebase for all SDK calls (must exist before use)
         const fb = window.firebase;
 
         // --- Helper Components ---
@@ -147,13 +139,13 @@
             const [firebaseState, setFirebaseState] = useState({ 
                 auth: null, 
                 db: null, 
-                isInitialized: false, 
+                isInitialized: false, // Flag for internal Firebase object creation
                 initError: null 
             });
             
             const [deanUser, setDeanUser] = useState(null);
             const [deanRole, setDeanRole] = useState(null);
-            const [isAuthReady, setIsAuthReady] = useState(false);
+            const [isAuthReady, setIsAuthReady] = useState(false); // Flag for initial onAuthStateChanged completion
             const [students, setStudents] = useState({});
             const [currentMode, setCurrentMode] = useState('admin');
             const [currentView, setCurrentView] = useState('login');
@@ -170,6 +162,9 @@
             const [showDeleteModal, setShowDeleteModal] = useState(false);
             const [deleteTarget, setDeleteTarget] = useState(null);
             
+            // Check if the firebase globals from the module script are available
+            const areModulesLoaded = window.firebaseModulesLoaded && fb !== undefined;
+
             // --- Path Helpers (Firestore Access) ---
             
             const getPublicCollectionRef = useCallback((collectionName) => {
@@ -193,8 +188,12 @@
             }, [getPublicCollectionRef]);
 
 
-            // --- 1. Firebase Initialization (Runs once) ---
+            // --- 1. Firebase Initialization (Runs once after modules load) ---
             useEffect(() => {
+                if (!areModulesLoaded || firebaseState.isInitialized) {
+                    return;
+                }
+                
                 try {
                     if (Object.keys(firebaseConfig).length === 0 || !firebaseConfig.projectId) {
                         const errorMsg = "Firebase configuration object is empty or invalid. Cannot connect to database.";
@@ -211,11 +210,11 @@
                 } catch (error) {
                     setFirebaseState(prev => ({ 
                         ...prev, 
-                        isInitialized: true,
+                        isInitialized: true, // Set to true to stop loop, but use error flag
                         initError: `A critical error occurred: Firebase SDK Initialization Failed.\n\nError: ${error.message}` 
                     }));
                 }
-            }, []);
+            }, [areModulesLoaded, firebaseState.isInitialized]);
 
             // --- 2. Dean/Admin Authentication and Role Checking ---
             useEffect(() => {
@@ -243,6 +242,7 @@
                         return role;
                     } 
                     
+                    // Provision admin role if they sign in with the expected admin email/token
                     if (user.uid && initialAuthToken && user.email === PRIMARY_ADMIN_EMAIL) {
                         await fb.setDoc(roleDocRef, {
                             email: PRIMARY_ADMIN_EMAIL, 
@@ -258,13 +258,15 @@
                 }
 
                 const handleAuthStateChange = async (currentUser) => {
+                    // This flag ensures the initial auth check has completed
                     setIsAuthReady(true);
 
                     if (currentUser && currentUser.isAnonymous) {
                          if (initialAuthToken) {
                             try {
+                                // Attempt to upgrade anonymous user to custom token user
                                 await fb.signInWithCustomToken(auth, initialAuthToken);
-                                return;
+                                return; // State change will trigger another onAuthStateChanged call
                             } catch (e) {
                                 console.warn("Custom token sign-in failed. Keeping anonymous.", e);
                             }
@@ -285,6 +287,7 @@
                         setDeanRole(null);
                         
                         try {
+                            // Ensure anonymous user is signed in if no other user is present
                             await fb.signInAnonymously(auth);
                         } catch (e) {
                             console.error("Anonymous sign-in failed.", e);
@@ -527,6 +530,7 @@
                     }
 
                     if (!students[safeId]) {
+                        // Manually inject the student data if it hasn't loaded in the dean's listener yet
                         setStudents(prev => ({ ...prev, [safeId]: { id: safeId, ...studentDocSnap.data() } }));
                     }
                     
@@ -560,18 +564,30 @@
             };
             
             // --- Initial Load and Crash Prevention ---
-            if (!firebaseState.isInitialized || (currentMode === 'admin' && !isAuthReady)) {
+            
+            // Check 1: Are the global Firebase modules loaded by the external script?
+            if (!areModulesLoaded) {
                 return (
                     <div className="flex items-center justify-center min-h-screen bg-gray-100">
                         <LoadingSpinner />
                     </div>
                 );
             }
-
+            
+            // Check 2: Did the internal Firebase initialization fail?
             if (firebaseState.initError) {
                 return <ErrorScreen initError={firebaseState.initError} />;
             }
             
+            // Check 3: Is Firebase initialized, and if we're in admin mode, have we confirmed auth status?
+            if (!firebaseState.isInitialized || (currentMode === 'admin' && !isAuthReady)) {
+                 return (
+                    <div className="flex items-center justify-center min-h-screen bg-gray-100">
+                        <LoadingSpinner />
+                    </div>
+                );
+            }
+
             // --- Component Render Functions (Simplified and placed inline) ---
 
             const DeanLogin = () => {
